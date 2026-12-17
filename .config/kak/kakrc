@@ -1,0 +1,121 @@
+# ~/.config/kak/kakrc
+# Theme in colors/, C/C++ and SystemVerilog rules in autoload/,
+# rainbow brackets and the semantic layer in laetus.awk.
+
+colorscheme laetus
+
+# ---------------- look ----------------
+add-highlighter global/ number-lines -hlcursor        # absolute line numbers, current one bright
+add-highlighter global/ show-matching                 # highlight the bracket matching the cursor
+set-option global ui_options terminal_assistant=none  # key hints in a plain box, no cartoon
+set-option global scrolloff 4,4                       # keep 4 lines visible above/below the cursor
+
+# ---------------- indent: 4 spaces everywhere ----------------
+set-option global tabstop 4
+set-option global indentwidth 4
+hook global InsertChar \t %{ try %{ execute-keys -draft -itersel h@ } }   # Tab inserts spaces
+
+# ---------------- Windows clipboard ----------------
+# y copies to the Windows clipboard as well; <space>p / <space>P paste from it.
+# (In insert mode, Alacritty's own Ctrl+Shift+V also pastes from Windows.)
+define-command -hidden clip-copy %{
+    nop %sh{ { printf '\377\376'; printf '%s' "$kak_main_reg_dquote" | iconv -f UTF-8 -t UTF-16LE; } 2>/dev/null | clip.exe >/dev/null 2>&1 & }
+}
+define-command -hidden clip-paste -params 1 %{
+    evaluate-commands -save-regs '"' %{
+        set-register '"' %sh{ powershell.exe -NoProfile -NonInteractive -Command Get-Clipboard 2>/dev/null | tr -d '\r' }
+        execute-keys %arg{1}
+    }
+}
+map global normal y 'y:clip-copy<ret>'
+map global user p ':clip-paste p<ret>' -docstring 'paste Windows clipboard after'
+map global user P ':clip-paste P<ret>' -docstring 'paste Windows clipboard before'
+
+# ---------------- LSP: clangd for C/C++, slang-server for SystemVerilog ----------------
+evaluate-commands %sh{
+    if command -v kak-lsp >/dev/null 2>&1; then kak-lsp; else echo "echo -debug 'kakrc: kak-lsp not found, LSP disabled'"; fi
+}
+hook -group lsp-filetype-systemverilog global BufSetOption filetype=systemverilog %{
+    try %{ set-option buffer lsp_servers %{
+        [slang-server]
+        root_globs = [".slang", ".git", "Makefile"]
+    } }
+}
+hook global WinSetOption filetype=(c|cpp|systemverilog) %{ try %{ lsp-enable-window } }
+try %{ set-option global modelinefmt "%opt{lsp_modeline} %opt{modelinefmt}" }
+try %{ lsp-inlay-diagnostics-enable global }          # error messages at the end of the line (Kakoune 2024+)
+map global user l ':enter-user-mode lsp<ret>' -docstring 'LSP mode'
+map global goto d '<esc>:lsp-definition<ret>' -docstring 'LSP definition'
+map global goto r '<esc>:lsp-references<ret>' -docstring 'LSP references'
+map global goto y '<esc>:lsp-type-definition<ret>' -docstring 'LSP type definition'
+map global insert <tab> '<a-;>:try lsp-snippets-select-next-placeholders catch %{ execute-keys -with-hooks <lt>tab> }<ret>' -docstring 'next snippet placeholder'
+
+# ---------------- build and lint ----------------
+map global user m ':make<ret>' -docstring 'make'
+map global user n ':make-next-error<ret>' -docstring 'next make error'
+map global user L ':lint<ret>' -docstring 'lint (Verilator for .sv)'
+map global user N ':lint-next-message<ret>' -docstring 'next lint message'
+
+# ---------------- SystemVerilog: Verilator lint, Verible format on save ----------------
+hook global BufSetOption filetype=systemverilog %{
+    set-option buffer lintcmd 'verilator-lint'
+    set-option buffer formatcmd 'verible-verilog-format --indentation_spaces=4 -'
+    remove-hooks buffer sv-format                     # this hook can fire twice; register once
+    hook -group sv-format buffer BufWritePre .* %{ try %{ format-buffer } }
+}
+
+# ---------------- git: Space g opens the git menu ----------------
+# Stage or unstage exactly the lines you've selected (like git add -p), see what's staged, commit.
+declare-user-mode git
+map global user g ':enter-user-mode git<ret>' -docstring 'git'
+map global git s ':git status<ret>' -docstring 'status: what is staged and what is not'
+map global git d ':git diff<ret>' -docstring 'diff: changes not staged yet'
+map global git D ':git diff --cached<ret>' -docstring 'diff: changes staged for commit'
+map global git a ':git add<ret>' -docstring 'stage this whole file'
+map global git A ':git apply --cached<ret>' -docstring 'stage only the selected lines'
+map global git u ':git apply --reverse --cached<ret>' -docstring 'unstage the selected lines'
+map global git U ':git reset -- %val{buffile}<ret>' -docstring 'unstage this whole file'
+map global git c ':git commit<ret>' -docstring 'commit (write the message, then :wq)'
+map global git n ':git next-hunk<ret>' -docstring 'next change'
+map global git p ':git prev-hunk<ret>' -docstring 'previous change'
+map global git b ':git blame<ret>' -docstring 'blame on / off'
+map global git l ':git log<ret>' -docstring 'log'
+# + ~ - in the margin for added / changed / deleted lines; they refresh whenever you pause
+# (only if the text changed since the last refresh), so unsaved edits show too
+declare-option -hidden int git_diff_timestamp -1
+define-command -hidden git-refresh-diff %{
+    evaluate-commands %sh{
+        [ "$kak_timestamp" = "$kak_opt_git_diff_timestamp" ] && exit
+        echo "set-option buffer git_diff_timestamp $kak_timestamp"
+        echo "try %{ git update-diff }"
+    }
+}
+hook global WinCreate .* %{ try %{ git show-diff } }   # needs a window, so not BufOpenFile
+hook global NormalIdle .* git-refresh-diff
+hook global InsertIdle .* git-refresh-diff
+hook global BufWritePost .* %{ try %{ git update-diff } }
+
+# ripgrep for :grep (results go to the *grep* buffer)
+set-option global grepcmd 'rg --column --smart-case'
+map global user / ':grep ' -docstring 'grep whole project'
+
+# fzf file finder in a tmux popup
+define-command find-file -docstring 'fuzzy-open a file' %{ evaluate-commands %sh{
+    file=$(rg --files --hidden --glob '!.git' | fzf --tmux 80%,60% --reverse)
+    [ -n "$file" ] && printf 'edit -existing %%{%s}\n' "$file"
+} }
+map global user f ':find-file<ret>' -docstring 'find file'
+
+# cursor: white in normal mode, orange in insert mode
+hook global ModeChange (push|pop):.*:insert %{
+    set-face window PrimaryCursor      rgb:0A0A0A,rgb:FFAB40+fg
+    set-face window PrimaryCursorEol   rgb:0A0A0A,rgb:FFAB40+fg
+    set-face window SecondaryCursor    rgb:0A0A0A,rgb:FF5252+fg
+    set-face window SecondaryCursorEol rgb:0A0A0A,rgb:FF5252+fg
+}
+hook global ModeChange (push|pop):insert:.* %{
+    unset-face window PrimaryCursor
+    unset-face window PrimaryCursorEol
+    unset-face window SecondaryCursor
+    unset-face window SecondaryCursorEol
+}

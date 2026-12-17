@@ -1,0 +1,12 @@
+# Defaults clangd uses for C and C++ files. A project's own compile_commands.json (made with
+# "bear -- make -B") or .clangd file adds its real flags on top of these.
+
+# C++ files only: C++23. (C compilers reject -std=c++23, so it must not reach .c files.)
+If:
+  PathMatch: .*\.(cpp|cc|cxx|c\+\+|hpp|hh|hxx|ipp|tpp)
+CompileFlags:
+  Add: [-std=c++23]
+---
+# C and C++: warnings on
+CompileFlags:
+  Add: [-Wall, -Wextra]

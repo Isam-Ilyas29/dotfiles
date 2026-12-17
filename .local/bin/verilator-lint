@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# verilator-lint FILE: run Verilator's linter and print problems as "file:line:col: error|warning: message",
+# the format Kakoune's :lint expects. Other modules are looked up next to the file you are editing
+# ($kak_buffile, which Kakoune passes in) and in the current folder.
+f="$1"
+dir=$(dirname "${kak_buffile:-$f}")
+verilator --lint-only -Wall -Wno-fatal --no-timing -y "$dir" -y . -I"$dir" "$f" 2>&1 |
+awk '
+    match($0, /^%(Error|Warning)(-[A-Za-z0-9_]+)?: [^:]+:[0-9]+:[0-9]+: /) {
+        kind = ($0 ~ /^%Error/) ? "error" : "warning"
+        code = ""
+        if (match($0, /^%(Error|Warning)-[A-Za-z0-9_]+/)) code = " [" substr($0, index($0, "-") + 1, RLENGTH - index($0, "-")) "]"
+        rest = $0; sub(/^%[^:]+: /, "", rest)       # file:line:col: message
+        n = split(rest, p, ":")
+        msg = p[4]; for (i = 5; i <= n; i++) msg = msg ":" p[i]
+        sub(/^ /, "", msg)
+        print p[1] ":" p[2] ":" p[3] ": " kind ": " msg code
+    }'
+exit 0

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# ta [name]: open tmux session NAME (default "main"), creating it if needed.
+# If that session is already open in another terminal, this terminal gets its own view of it:
+# same windows, but you can look at a different one, and the view goes away when you close it.
+# If tmux fails for any reason, you get a plain shell instead of a window that closes instantly.
+s="${1:-main}"
+if ! tmux has-session -t "=$s" 2>/dev/null; then
+    tmux new-session -s "$s"
+elif [ -z "$(tmux list-clients -t "=$s" 2>/dev/null)" ]; then
+    tmux attach-session -t "=$s"
+else
+    tmux new-session -t "=$s" \; set-option destroy-unattached on
+fi || { echo "ta: tmux failed, falling back to bash"; exec bash -l; }

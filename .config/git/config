@@ -1,0 +1,5 @@
+# ~/.config/git/config: shared git settings. Your name and email live in ~/.gitconfig
+# (bootstrap.sh asks for them), so they never end up in this public repo.
+[credential "https://github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential

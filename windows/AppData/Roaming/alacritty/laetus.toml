@@ -1,0 +1,35 @@
+# Laetus Black for Alacritty (from the VS Code theme "Laetus: Dark Vibrant" by 10F).
+# The theme defines no terminal colours, so the 16 ANSI colours are its syntax palette:
+# normal = Material A200 shades the theme uses, bright = the matching lighter A100 shades.
+
+[colors.primary]
+background = "#0A0A0A"
+foreground = "#F8F8F0"
+
+[colors.cursor]
+text = "#0A0A0A"
+cursor = "#F8F8F0"
+
+[colors.selection]
+text = "CellForeground"
+background = "#20546C"   # the theme's #40C3FF at 40% over the background
+
+[colors.normal]
+black   = "#1E1E1E"
+red     = "#FF5252"
+green   = "#B2FF59"
+yellow  = "#FFFF00"
+blue    = "#40C4FF"
+magenta = "#E040FB"
+cyan    = "#18FFFF"
+white   = "#F8F8F0"
+
+[colors.bright]
+black   = "#6C6C6C"   # the theme's comment grey
+red     = "#FF8A80"
+green   = "#CCFF90"
+yellow  = "#FFFF8D"
+blue    = "#80D8FF"
+magenta = "#EA80FC"
+cyan    = "#84FFFF"
+white   = "#FFFFFF"
