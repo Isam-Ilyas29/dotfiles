@@ -14,6 +14,12 @@ set-option global scrolloff 4,4                       # keep 4 lines visible abo
 set-option global tabstop 4
 set-option global indentwidth 4
 hook global InsertChar \t %{ try %{ execute-keys -draft -itersel h@ } }   # Tab inserts spaces
+# Backspace in leading indentation: when the indent is a whole number of tabs (4, 8, ...),
+# one press removes a whole tab; otherwise it removes single spaces until it is
+# (e.g. 6 spaces: 6 -> 5 -> 4 -> 0). Anywhere else it deletes one character as normal.
+hook global InsertDelete ' ' %{ try %{
+    execute-keys -draft 'h<a-h><a-k>\A( {4})* {3}\z<ret><a-:>;HHd'
+} }
 
 # ---------------- Windows clipboard ----------------
 # y copies to the Windows clipboard as well; <space>p / <space>P paste from it.
@@ -44,6 +50,9 @@ hook -group lsp-filetype-systemverilog global BufSetOption filetype=systemverilo
 hook global WinSetOption filetype=(c|cpp|systemverilog) %{ try %{ lsp-enable-window } }
 try %{ set-option global modelinefmt "%opt{lsp_modeline} %opt{modelinefmt}" }
 try %{ lsp-inlay-diagnostics-enable global }          # error messages at the end of the line (Kakoune 2024+)
+# only ask for completions right after a word character, '.', '->' or '::'
+# (the default also fired after ';' and other punctuation, popping up random suggestions)
+try %{ set-option global lsp_completion_trigger %{execute-keys '<a-h><a-k>(?:\w|\.|->|::).\z<ret>'} }
 map global user l ':enter-user-mode lsp<ret>' -docstring 'LSP mode'
 map global goto d '<esc>:lsp-definition<ret>' -docstring 'LSP definition'
 map global goto r '<esc>:lsp-references<ret>' -docstring 'LSP references'
