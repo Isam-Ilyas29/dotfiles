@@ -20,6 +20,14 @@ hook global InsertChar \t %{ try %{ execute-keys -draft -itersel h@ } }   # Tab 
 hook global InsertDelete ' ' %{ try %{
     execute-keys -draft 'h<a-h><a-k>\A( {4})* {3}\z<ret><a-:>;HHd'
 } }
+# Ctrl+W (and Ctrl+Backspace, which Alacritty sends as Ctrl+W) deletes the previous word,
+# like in the shell. At the start of a line it joins with the line above. Doesn't touch the clipboard.
+define-command -hidden delete-word-back %{
+    try %{ execute-keys -draft '<a-h><a-k>..<ret><a-;>;h<a-h>s(\w+|[^\w\s]+)?[^\S\n]*\z<ret><a-d>' } catch %{
+        try %{ execute-keys -draft 'h<a-k>\n<ret><a-d>' }
+    }
+}
+map global insert <c-w> '<a-;>:delete-word-back<ret>' -docstring 'delete previous word'
 
 # ---------------- Windows clipboard ----------------
 # y copies to the Windows clipboard as well; <space>p / <space>P paste from it.

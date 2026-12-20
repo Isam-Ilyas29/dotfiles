@@ -20,3 +20,9 @@ hide_when_typing = true
 
 [selection]
 save_to_clipboard = true
+
+[keyboard]
+# Ctrl+Backspace sends Ctrl+W ("delete previous word"): works in bash, Kakoune and the : prompt
+bindings = [
+    { key = "Back", mods = "Control", chars = "\u0017" },
+]
