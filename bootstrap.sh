@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bootstrap.sh: the WSL half of the setup. bootstrap.ps1 runs it for you; run it yourself any time
 # (e.g. after adding a file to the repo). Safe to run again: anything already done is skipped.
-#   1. Ubuntu packages   2. pinned tools (Kakoune, kak-lsp, Verible, slang-server, fzf)
+#   1. Ubuntu packages   2. pinned tools (Kakoune, kak-lsp, Verible, slang-server, fzf, cmake-language-server)
 #   3. links every file in .bashrc .config/ .local/ into ~, backing up whatever was there
 #   4. git name and email (asked once, stored in ~/.gitconfig, never in this repo)
 set -euo pipefail
@@ -11,6 +11,7 @@ KAKLSP_VER=v22.0.0
 VERIBLE_VER=v0.0-4318-g18044dc8
 SLANG_VER=v0.3.1
 FZF_VER=v0.76.0
+CMAKELS_VER=0.1.11          # CMake autocomplete in Kakoune
 
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN="$HOME/.local/bin"; OPT="$HOME/.local/opt"; SRC="$HOME/.local/src"
@@ -24,7 +25,7 @@ has()  { [[ "$("$@" 2>/dev/null)" == *"$VER"* ]]; }   # has <version command>: i
 
 step "1/4 Ubuntu packages (asks for your password)"
 sudo apt-get update -q
-sudo apt-get install -y -q build-essential cmake python3 curl git tmux clangd verilator bear ripgrep gh
+sudo apt-get install -y -q build-essential cmake python3 curl git tmux clangd verilator bear ripgrep gh pipx
 if dpkg -s kakoune >/dev/null 2>&1; then sudo apt-get remove -y kakoune; fi   # Ubuntu's 2023 build
 
 step "2/4 Pinned tools"
@@ -71,6 +72,10 @@ if has fzf --version; then ok "fzf $VER"; else
     rm -rf "$HOME/.fzf"
     git clone -q --depth 1 --branch "$FZF_VER" https://github.com/junegunn/fzf.git "$HOME/.fzf"
     "$HOME/.fzf/install" --key-bindings --completion --no-update-rc --no-zsh --no-fish   # .bashrc already sources ~/.fzf.bash
+fi
+
+if pipx list --short 2>/dev/null | grep -qx "cmake-language-server $CMAKELS_VER"; then ok "cmake-language-server $CMAKELS_VER"; else
+    pipx install --force "cmake-language-server==$CMAKELS_VER" --pip-args="pygls==1.3.1"   # 0.1.11 breaks with pygls 2+
 fi
 
 step "3/4 Links (old files go to $BACKUP)"

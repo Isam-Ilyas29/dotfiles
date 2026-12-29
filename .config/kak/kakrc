@@ -9,6 +9,7 @@ add-highlighter global/ number-lines -hlcursor        # absolute line numbers, c
 add-highlighter global/ show-matching                 # highlight the bracket matching the cursor
 set-option global ui_options terminal_assistant=none  # key hints in a plain box, no cartoon
 set-option global scrolloff 4,4                       # keep 4 lines visible above/below the cursor
+set-option global windowing_placement horizontal     # :new opens a side-by-side split, not a new tmux window
 
 # ---------------- indent: 4 spaces everywhere ----------------
 set-option global tabstop 4
@@ -55,7 +56,7 @@ hook -group lsp-filetype-systemverilog global BufSetOption filetype=systemverilo
         root_globs = [".slang", ".git", "Makefile"]
     } }
 }
-hook global WinSetOption filetype=(c|cpp|systemverilog) %{ try %{ lsp-enable-window } }
+hook global WinSetOption filetype=(c|cpp|systemverilog|cmake) %{ try %{ lsp-enable-window } }   # cmake: cmake-language-server
 try %{ set-option global modelinefmt "%opt{lsp_modeline} %opt{modelinefmt}" }
 try %{ lsp-inlay-diagnostics-enable global }          # error messages at the end of the line (Kakoune 2024+)
 # only ask for completions right after a word character, '.', '->' or '::'
@@ -67,6 +68,14 @@ map global goto r '<esc>:lsp-references<ret>' -docstring 'LSP references'
 map global goto y '<esc>:lsp-type-definition<ret>' -docstring 'LSP type definition'
 map global insert <tab> '<a-;>:try lsp-snippets-select-next-placeholders catch %{ execute-keys -with-hooks <lt>tab> }<ret>' -docstring 'next snippet placeholder'
 
+# CMake: colour argument keywords (PRIVATE, PUBLIC, FILE_SET, REQUIRED, ...) in the keyword colour
+hook global ModuleLoaded cmake %{
+    remove-highlighter shared/cmake/argument/args
+    add-highlighter shared/cmake/argument/args default-region group
+    add-highlighter shared/cmake/argument/args/ regex '\$\{\w+\}' 0:variable
+    add-highlighter shared/cmake/argument/args/ regex '\b(?:PRIVATE|PUBLIC|INTERFACE|FILE_SET|BASE_DIRS|FILES|TYPE|HEADERS|CXX_MODULES|REQUIRED|COMPONENTS|CONFIGURE_DEPENDS|GLOB|GLOB_RECURSE|VERSION|LANGUAGES|STATIC|SHARED|OBJECT|MODULE|ALIAS|IMPORTED|TARGET|TARGETS|DESTINATION|NAMES|PATHS|CACHE|STRING|BOOL|FORCE|PARENT_SCOPE|APPEND|COMMAND|WORKING_DIRECTORY|DEPENDS|OUTPUT|ON|OFF|TRUE|FALSE|AND|OR|NOT|DEFINED|EQUAL|STREQUAL|MATCHES|EXISTS|IF|ELSE)\b' 0:keyword
+}
+
 # ---------------- build and lint ----------------
 map global user m ':make<ret>' -docstring 'make'
 map global user n ':make-next-error<ret>' -docstring 'next make error'
@@ -74,6 +83,10 @@ map global user L ':lint<ret>' -docstring 'lint (Verilator for .sv)'
 map global user N ':lint-next-message<ret>' -docstring 'next lint message'
 
 # ---------------- SystemVerilog: Verilator lint, Verible format on save ----------------
+# Kakoune also ships a rule that calls .v files Coq, and whichever loads last wins. This file loads
+# after all the others, so saying it here makes .v files Verilog every time.
+hook global BufCreate .*\.v$ %{ set-option buffer filetype systemverilog }
+
 hook global BufSetOption filetype=systemverilog %{
     set-option buffer lintcmd 'verilator-lint'
     set-option buffer formatcmd 'verible-verilog-format --indentation_spaces=4 -'

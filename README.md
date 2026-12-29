@@ -81,7 +81,7 @@ Borders: blue = focused, orange = monocle, green = floating, magenta = stack, no
 | Space L / N | Lint (Verilator for .sv), next message |
 | Tab | 4 spaces, next snippet placeholder |
 
-Saving a `.sv` file formats it with Verible. The cursor is white in normal mode and orange in insert mode.
+`CMakeLists.txt` gets autocomplete (Ctrl+N) and coloured keywords. Saving a `.sv` file formats it with Verible. The cursor is white in normal mode and orange in insert mode.
 
 ### bash (fzf)
 
