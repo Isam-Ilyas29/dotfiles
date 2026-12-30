@@ -2,7 +2,6 @@
 
 Windows 11 + WSL (Ubuntu 24.04): Alacritty, tmux, Kakoune, bash, komorebi, ctui. Laetus Black colours, PxPlus IBM VGA 8x16 font.
 The repo root mirrors `~` in WSL, and `windows/` mirrors `C:\Users\<you>`. Every file is symlinked into place, so editing a config edits the repo.
-`patches/` holds changes to other people's programs, applied when `bootstrap.sh` builds them.
 
 ## Install
 
@@ -107,7 +106,7 @@ Borders: blue = focused, orange = monocle, green = floating, magenta = stack, no
 | /, ?, q | Search, all keys, quit |
 
 `#uni` puts a task in a list with its own colour (`#uni!` the first time). A range like `6-7pm` makes an event, which can't be ticked off.
-The patch adds the framed month grid, a solid highlight in small windows, and makes `a` always use the selected day.
+`bootstrap.sh` builds it with `.config/ctui/ctui.patch`, which adds the framed month grid, a solid highlight in small windows, and makes `a` always use the selected day.
 
 ## Credits
 

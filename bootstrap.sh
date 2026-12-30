@@ -12,7 +12,7 @@ VERIBLE_VER=v0.0-4318-g18044dc8
 SLANG_VER=v0.3.1
 FZF_VER=v0.76.0
 CMAKELS_VER=0.1.11          # CMake autocomplete in Kakoune
-CTUI_VER=v0.2.2             # calendar; built with patches/ctui.patch
+CTUI_VER=v0.2.2             # calendar; built with .config/ctui/ctui.patch
 
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN="$HOME/.local/bin"; OPT="$HOME/.local/opt"; SRC="$HOME/.local/src"
@@ -79,7 +79,7 @@ if pipx list --short 2>/dev/null | grep -qx "cmake-language-server $CMAKELS_VER"
     pipx install --force "cmake-language-server==$CMAKELS_VER" --pip-args="pygls==1.3.1"   # 0.1.11 breaks with pygls 2+
 fi
 
-VER=${CTUI_VER#v}; PATCH="$DOT/patches/ctui.patch"
+VER=${CTUI_VER#v}; PATCH="$DOT/.config/ctui/ctui.patch"
 if has ctui --version && cmp -s "$PATCH" "$OPT/ctui/ctui.patch"; then ok "ctui $VER, patched"; else
     echo "    ctui $VER: building from source with a temporary Rust, a few minutes"
     tmp=$(mktemp -d)
