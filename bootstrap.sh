@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bootstrap.sh: the WSL half of the setup. bootstrap.ps1 runs it for you; run it yourself any time
 # (e.g. after adding a file to the repo). Safe to run again: anything already done is skipped.
-#   1. Ubuntu packages   2. pinned tools (Kakoune, kak-lsp, Verible, slang-server, fzf, cmake-language-server)
+#   1. Ubuntu packages   2. pinned tools (Kakoune, kak-lsp, Verible, slang-server, fzf, cmake-language-server, ctui)
 #   3. links every file in .bashrc .config/ .local/ into ~, backing up whatever was there
 #   4. git name and email (asked once, stored in ~/.gitconfig, never in this repo)
 set -euo pipefail
@@ -12,6 +12,7 @@ VERIBLE_VER=v0.0-4318-g18044dc8
 SLANG_VER=v0.3.1
 FZF_VER=v0.76.0
 CMAKELS_VER=0.1.11          # CMake autocomplete in Kakoune
+CTUI_VER=v0.2.2             # calendar; built with patches/ctui.patch
 
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN="$HOME/.local/bin"; OPT="$HOME/.local/opt"; SRC="$HOME/.local/src"
@@ -78,6 +79,20 @@ if pipx list --short 2>/dev/null | grep -qx "cmake-language-server $CMAKELS_VER"
     pipx install --force "cmake-language-server==$CMAKELS_VER" --pip-args="pygls==1.3.1"   # 0.1.11 breaks with pygls 2+
 fi
 
+VER=${CTUI_VER#v}; PATCH="$DOT/patches/ctui.patch"
+if has ctui --version && cmp -s "$PATCH" "$OPT/ctui/ctui.patch"; then ok "ctui $VER, patched"; else
+    echo "    ctui $VER: building from source with a temporary Rust, a few minutes"
+    tmp=$(mktemp -d)
+    curl -fsSL https://sh.rustup.rs |
+        RUSTUP_HOME="$tmp/rustup" CARGO_HOME="$tmp/cargo" sh -s -- -y -q --no-modify-path --profile minimal
+    git clone -q --depth 1 --branch "$CTUI_VER" https://github.com/andples/ctui.git "$tmp/ctui"
+    git -C "$tmp/ctui" apply "$PATCH"
+    RUSTUP_HOME="$tmp/rustup" CARGO_HOME="$tmp/cargo" "$tmp/cargo/bin/cargo" install -q --locked --path "$tmp/ctui" --root "$tmp/out"
+    install -m755 "$tmp/out/bin/ctui" "$BIN/ctui"
+    install -Dm644 "$PATCH" "$OPT/ctui/ctui.patch"      # a changed patch means a rebuild next time
+    rm -rf "$tmp"; ok "ctui $VER, patched"
+fi
+
 step "3/4 Links (old files go to $BACKUP)"
 link() {     # link <path relative to the repo and to ~>
     local src="$DOT/$1" dst="$HOME/$1"
@@ -95,6 +110,8 @@ if [ -e "$HOME/.tmux.conf" ]; then mkdir -p "$BACKUP"; mv "$HOME/.tmux.conf" "$B
 # Kakoune skips its own language files once ~/.config/kak/autoload exists, so link them in
 ln -sfn "$(dirname "$(dirname "$(command -v kak)")")/share/kak/autoload" "$HOME/.config/kak/autoload/standard-library"
 ok "~/.config/kak/autoload/standard-library"
+# ctui rewrites its own config.toml and can put list names in it, so that file stays out of the repo
+[ -e "$HOME/.config/ctui/config.toml" ] || { ctui set theme ember; ctui set default_view month; }
 tmux source-file "$HOME/.config/tmux/tmux.conf" 2>/dev/null && ok "reloaded running tmux" || true
 
 step "4/4 git"

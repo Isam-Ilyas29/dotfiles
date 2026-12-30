@@ -1,7 +1,8 @@
 # dotfiles
 
-Windows 11 + WSL (Ubuntu 24.04): Alacritty, tmux, Kakoune, bash, komorebi. Laetus Black colours, PxPlus IBM VGA 8x16 font.
+Windows 11 + WSL (Ubuntu 24.04): Alacritty, tmux, Kakoune, bash, komorebi, ctui. Laetus Black colours, PxPlus IBM VGA 8x16 font.
 The repo root mirrors `~` in WSL, and `windows/` mirrors `C:\Users\<you>`. Every file is symlinked into place, so editing a config edits the repo.
+`patches/` holds changes to other people's programs, applied when `bootstrap.sh` builds them.
 
 ## Install
 
@@ -91,7 +92,25 @@ Borders: blue = focused, orange = monocle, green = floating, magenta = stack, no
 | Ctrl+R | Search history |
 | Alt+C | Pick a folder and cd into it |
 
+### ctui (calendar and to-do list)
+
+`ctui` opens on the month, with the selected day's checklist beside it. Tasks live in `~/.local/share/ctui`, not in this repo.
+
+| Keys | Action |
+|---|---|
+| h j k l | Move between days |
+| [ / ], t | Previous / next month, today |
+| a | Add a task to the selected day: `buy milk`, or `gym 6pm` with a time |
+| J / K, x | Pick a task, tick it off |
+| e, d, u | Edit, delete, undo |
+| +, - | Move the task a day later / earlier |
+| /, ?, q | Search, all keys, quit |
+
+`#uni` puts a task in a list with its own colour (`#uni!` the first time). A range like `6-7pm` makes an event, which can't be ticked off.
+The patch adds the framed month grid, a solid highlight in small windows, and makes `a` always use the selected day.
+
 ## Credits
 
 Font: [PxPlus IBM VGA 8x16](https://int10h.org/oldschool-pc-fonts/) by VileR, CC BY-SA 4.0.
 Colours: Laetus Black, adapted from 10F's VS Code theme Laetus.
+Calendar: [ctui](https://github.com/andples/ctui) by andples, MIT.

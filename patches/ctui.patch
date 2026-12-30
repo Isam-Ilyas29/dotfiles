@@ -1,0 +1,276 @@
+diff --git a/src/tui/app.rs b/src/tui/app.rs
+index a3d7354..31d4e27 100644
+--- a/src/tui/app.rs
++++ b/src/tui/app.rs
+@@ -530,7 +530,9 @@ impl App {
+     fn open_add(&mut self, event: bool) {
+         let today = self.today();
+         let mut suffix = String::new();
+-        if let Some(d) = self.context_day().filter(|d| *d != today || event) {
++        // In the month, today counts too: without a date the task wouldn't show there.
++        let always = event || self.view == View::Month;
++        if let Some(d) = self.context_day().filter(|d| *d != today || always) {
+             suffix.push(' ');
+             suffix.push_str(&parse::grammar_date(d, today));
+         }
+diff --git a/src/tui/view.rs b/src/tui/view.rs
+index 73b9bcb..f0811dd 100644
+--- a/src/tui/view.rs
++++ b/src/tui/view.rs
+@@ -587,8 +587,10 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+     let big = area.width >= 100 && area.height >= 26;
+     let side = area.width >= 64;
+     let (grid, pane) = if big {
+-        let [g, d] = Layout::horizontal([Constraint::Min(60), Constraint::Length(38)]).areas(area);
+-        (g, d)
++        let [g, d] = Layout::horizontal([Constraint::Min(60), Constraint::Length(40)]).areas(area);
++        draw_boxed_month(f, app, p, g);
++        draw_boxed_day(f, app, p, d);
++        return;
+     } else if side {
+         let [g, d] = Layout::horizontal([Constraint::Length(32), Constraint::Min(20)]).areas(area);
+         (g, d)
+@@ -599,10 +601,212 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+             Layout::vertical([Constraint::Length(weeks + 2), Constraint::Min(2)]).areas(area);
+         (g, d)
+     };
+-    draw_grid(f, app, p, grid, big);
++    draw_grid(f, app, p, grid, false);
+     draw_day_pane(f, app, p, pane);
+ }
+ 
++/// A filled title bar: a heading on the left, key hints on the right.
++fn title_bar(f: &mut Frame, area: Rect, left: &str, right: &str, style: Style) {
++    let w = area.width as usize;
++    let left = format!(" {left}");
++    let right = format!("{right} ");
++    let right = if width(&left) + width(&right) + 2 > w {
++        String::new()
++    } else {
++        right
++    };
++    let gap = w.saturating_sub(width(&left) + width(&right));
++    f.render_widget(
++        Paragraph::new(Line::from(vec![
++            Span::styled(
++                truncate(&left, w),
++                Style::default().add_modifier(Modifier::BOLD),
++            ),
++            Span::raw(" ".repeat(gap)),
++            Span::raw(right),
++        ]))
++        .style(style),
++        Rect { height: 1, ..area },
++    );
++}
++
++fn boxed(f: &mut Frame, area: Rect, c: ratatui::style::Color) -> Rect {
++    let block = Block::default()
++        .borders(Borders::ALL)
++        .border_type(BorderType::Rounded)
++        .border_style(Style::default().fg(c));
++    let inner = block.inner(area);
++    f.render_widget(block, area);
++    inner
++}
++
++/// The month on a wide terminal: a framed grid with ruled cells.
++fn draw_boxed_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
++    let area = boxed(f, area, p.main);
++    let (start, first, last) = app.month_bounds();
++    let o = app.opts();
++    let by_day = query::days(&app.s.store, start, start + Duration::days(42), &o);
++    let today = app.today();
++    let ink = ratatui::style::Color::Indexed(0);
++    title_bar(
++        f,
++        area,
++        &first.format("%B %Y").to_string(),
++        "a add  enter open  [ prev  ] next  t today",
++        Style::default().fg(ink).bg(p.main),
++    );
++    // Each cell is its text plus one column for the rule on its left.
++    let cell_w = (area.width / 7).max(4);
++    let spare = area.width - cell_w * 7;
++    let col_x = |c: u16| area.x + c * cell_w + c.min(spare);
++    let col_w = |c: u16| cell_w + u16::from(c < spare);
++    for (c, d) in crate::cli::weekday_order(app.s.cfg.week_start)
++        .iter()
++        .enumerate()
++    {
++        let r = Rect {
++            x: col_x(c as u16) + 1,
++            y: area.y + 1,
++            width: col_w(c as u16) - 1,
++            height: 1,
++        };
++        f.render_widget(
++            Paragraph::new(Span::styled(d.to_string(), Style::default().fg(p.sub))),
++            r,
++        );
++    }
++    let weeks = ((last - start).num_days() / 7 + 1) as u16;
++    let room = area.height.saturating_sub(2);
++    // One line between weeks; any lines left over go to the first weeks.
++    let lines = room.saturating_sub(weeks - 1);
++    let (cell_h, extra) = (lines / weeks, lines % weeks);
++    let mut y = area.y + 2;
++    let mut d = start;
++    for wk in 0..weeks {
++        let h = cell_h + u16::from(wk < extra);
++        for col in 0..7u16 {
++            let (x, w) = (col_x(col), col_w(col));
++            if col > 0 {
++                let rule = vec![Line::raw("│"); h as usize];
++                f.render_widget(
++                    Paragraph::new(rule).style(Style::default().fg(p.border)),
++                    Rect {
++                        x,
++                        y,
++                        width: 1,
++                        height: h,
++                    },
++                );
++            }
++            let cell = Rect {
++                x: x + 1,
++                y,
++                width: w - 1,
++                height: h,
++            };
++            if d == app.month_day
++                && let Some(bg) = p.select
++            {
++                f.render_widget(Block::default().style(Style::default().bg(bg)), cell);
++            }
++            let num = if d == today {
++                Style::default()
++                    .fg(ink)
++                    .bg(p.main)
++                    .add_modifier(Modifier::BOLD)
++            } else if d == app.month_day {
++                Style::default().fg(p.main).add_modifier(Modifier::BOLD)
++            } else if d.month() == first.month() {
++                Style::default().fg(p.fg)
++            } else {
++                Style::default().fg(p.sub)
++            };
++            let mut text = vec![Line::from(Span::styled(format!("{:>2} ", d.day()), num))];
++            let mut entries = by_day.get(&d).cloned().unwrap_or_default();
++            // All-day plans go on top, as filled bars; the rest keep their order.
++            entries.sort_by_key(|e| !(e.all_day && e.kind == Kind::Event));
++            let rows = h.saturating_sub(1) as usize;
++            for (k, e) in entries.iter().enumerate().take(rows) {
++                if k + 1 == rows && entries.len() > rows {
++                    text.push(Line::from(Span::styled(
++                        format!("  +{} more", entries.len() - k),
++                        Style::default().fg(p.sub),
++                    )));
++                    break;
++                }
++                text.push(cell_line(app, p, e, cell.width as usize));
++            }
++            f.render_widget(Paragraph::new(text), cell);
++            app.hits.push((cell, Hit::Day(d)));
++            d += Duration::days(1);
++        }
++        y += h;
++        if wk + 1 < weeks {
++            f.render_widget(
++                Paragraph::new("─".repeat(area.width as usize)).style(Style::default().fg(p.border)),
++                Rect {
++                    y,
++                    height: 1,
++                    ..area
++                },
++            );
++            y += 1;
++        }
++    }
++}
++
++/// One item in a day's cell: a coloured edge, its time if it has one, its title.
++fn cell_line(app: &App, p: &Pal, e: &Entry, w: usize) -> Line<'static> {
++    let c = color(app.s.list_color(&e.list));
++    if e.all_day && e.kind == Kind::Event {
++        let ink = ratatui::style::Color::Indexed(0);
++        let t = truncate(&format!(" {}", e.title), w);
++        return Line::from(Span::styled(
++            format!("{t:<w$}"),
++            Style::default().fg(ink).bg(c),
++        ));
++    }
++    let time = match e.start.filter(|_| w >= 13) {
++        Some(s) => format!("{} ", fmt_time(s, app.s.cfg.time_format)),
++        None => String::new(),
++    };
++    let title = truncate(&e.title, w.saturating_sub(1 + width(&time)));
++    let (edge, tstyle) = if e.done {
++        (
++            p.done,
++            Style::default()
++                .fg(p.done)
++                .add_modifier(Modifier::CROSSED_OUT),
++        )
++    } else if e.overdue {
++        (c, Style::default().fg(p.overdue))
++    } else {
++        (c, Style::default().fg(p.fg))
++    };
++    Line::from(vec![
++        Span::styled("▎", Style::default().fg(edge)),
++        Span::styled(time, Style::default().fg(p.sub)),
++        Span::styled(title, tstyle),
++    ])
++}
++
++/// The selected day's checklist, framed to match.
++fn draw_boxed_day(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
++    let area = boxed(f, area, p.border);
++    let title = app.month_day.format("%A %-d %B").to_string();
++    let mut bar = Style::default().fg(p.fg);
++    if let Some(bg) = p.select {
++        bar = bar.bg(bg);
++    }
++    title_bar(f, area, &title, "x done  e edit", bar);
++    let list = Rect {
++        y: area.y + 2,
++        height: area.height.saturating_sub(2),
++        ..area
++    };
++    draw_day_rows(f, app, p, list);
++}
++
+ fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
+     let (start, first, last) = app.month_bounds();
+     let o = app.opts();
+@@ -706,10 +910,14 @@ fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
+             }
+             let mut line = Line::from(spans);
+             if selected {
+-                line = match p.select {
+-                    Some(bg) => line.style(Style::default().bg(bg).add_modifier(Modifier::BOLD)),
+-                    None => line.style(Style::default().add_modifier(Modifier::REVERSED)),
+-                };
++                // A solid block: the cells are tiny here, so a faint tint gets lost.
++                let block = Style::default()
++                    .fg(ratatui::style::Color::Indexed(0))
++                    .bg(p.main)
++                    .add_modifier(Modifier::BOLD);
++                for s in &mut line.spans {
++                    s.style = block;
++                }
+             }
+             let mut text = vec![line];
+             if big && cell.height > 1 {
+@@ -770,6 +978,10 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+         height: inner.height.saturating_sub(1),
+         ..inner
+     };
++    draw_day_rows(f, app, p, list);
++}
++
++fn draw_day_rows(f: &mut Frame, app: &mut App, p: &Pal, list: Rect) {
+     if app.day_rows.is_empty() {
+         let hint = format!(
+             "     nothing · {} adds",

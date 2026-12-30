@@ -1,0 +1,14 @@
+name = "ember"
+
+[colors]
+bg     = "#0A0A0A"
+fg     = "#F0E6D8"
+sub    = "#8C7F6E"
+main   = "#F0604C"
+error  = "#FF5252"
+select = "#2B1C17"
+done   = "#5E554A"
+today  = "#F0604C"
+border = "#6E4B38"
+
+lists = ["#8AB4F8", "#FFB27A", "#A6E3A1", "#F38BA8", "#CBA6F7", "#F9E2AF"]
