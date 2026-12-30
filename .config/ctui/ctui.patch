@@ -14,7 +14,7 @@ index a3d7354..31d4e27 100644
              suffix.push_str(&parse::grammar_date(d, today));
          }
 diff --git a/src/tui/view.rs b/src/tui/view.rs
-index 73b9bcb..f0811dd 100644
+index 73b9bcb..415613f 100644
 --- a/src/tui/view.rs
 +++ b/src/tui/view.rs
 @@ -587,8 +587,10 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
@@ -30,7 +30,7 @@ index 73b9bcb..f0811dd 100644
      } else if side {
          let [g, d] = Layout::horizontal([Constraint::Length(32), Constraint::Min(20)]).areas(area);
          (g, d)
-@@ -599,10 +601,212 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+@@ -599,10 +601,213 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
              Layout::vertical([Constraint::Length(weeks + 2), Constraint::Min(2)]).areas(area);
          (g, d)
      };
@@ -177,7 +177,8 @@ index 73b9bcb..f0811dd 100644
 +        y += h;
 +        if wk + 1 < weeks {
 +            f.render_widget(
-+                Paragraph::new("─".repeat(area.width as usize)).style(Style::default().fg(p.border)),
++                Paragraph::new("─".repeat(area.width as usize))
++                    .style(Style::default().fg(p.border)),
 +                Rect {
 +                    y,
 +                    height: 1,
@@ -244,7 +245,7 @@ index 73b9bcb..f0811dd 100644
  fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
      let (start, first, last) = app.month_bounds();
      let o = app.opts();
-@@ -706,10 +910,14 @@ fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
+@@ -706,10 +911,14 @@ fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
              }
              let mut line = Line::from(spans);
              if selected {
@@ -263,7 +264,7 @@ index 73b9bcb..f0811dd 100644
              }
              let mut text = vec![line];
              if big && cell.height > 1 {
-@@ -770,6 +978,10 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+@@ -770,6 +979,10 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
          height: inner.height.saturating_sub(1),
          ..inner
      };
@@ -274,3 +275,197 @@ index 73b9bcb..f0811dd 100644
      if app.day_rows.is_empty() {
          let hint = format!(
              "     nothing · {} adds",
+@@ -782,24 +995,42 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+         return;
+     }
+     let w = list.width as usize;
+-    let rows = app.day_rows.clone();
+     let h = list.height as usize;
+-    let skip = app.day_sel.saturating_sub(h.saturating_sub(1));
+-    for (k, (i, e)) in rows.iter().enumerate().skip(skip).take(h).enumerate() {
+-        let selected = i == app.day_sel;
+-        let (line, cx) = entry_line(app, p, e, 0, false, false, w, selected, Cols::Day);
++    let rows: Vec<Vec<Line>> = app
++        .day_rows
++        .iter()
++        .enumerate()
++        .map(|(i, e)| day_row(app, p, e, w, i == app.day_sel))
++        .collect();
++    // Scroll just far enough for the whole selected item to fit.
++    let mut first = 0;
++    while first < app.day_sel
++        && rows[first..=app.day_sel.min(rows.len() - 1)]
++            .iter()
++            .map(Vec::len)
++            .sum::<usize>()
++            > h
++    {
++        first += 1;
++    }
++    let mut y = 0;
++    for (i, lines) in rows.into_iter().enumerate().skip(first) {
++        if y >= h {
++            break;
++        }
+         let r = Rect {
+-            x: list.x,
+-            y: list.y + k as u16,
+-            width: list.width,
+-            height: 1,
++            y: list.y + y as u16,
++            height: lines.len().min(h - y) as u16,
++            ..list
+         };
+-        f.render_widget(Paragraph::new(line), r);
++        y += lines.len();
++        f.render_widget(Paragraph::new(lines), r);
+         app.hits.push((r, Hit::Row(i)));
+         app.hits.push((
+             Rect {
+-                x: list.x + cx as u16,
++                x: list.x + 3,
+                 width: 2,
++                height: 1,
+                 ..r
+             },
+             Hit::Check(i),
+@@ -807,6 +1038,139 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+     }
+ }
+ 
++/// Break text into lines of at most `w`, between words where it can.
++fn wrap(s: &str, w: usize) -> Vec<String> {
++    let w = w.max(1);
++    let mut out = vec![String::new()];
++    for word in s.split_whitespace() {
++        let mut word: Vec<char> = word.chars().collect();
++        let used = width(&out[out.len() - 1]);
++        if used > 0 && used + 1 + word.len() <= w {
++            let last = out.len() - 1;
++            out[last].push(' ');
++        } else if used > 0 {
++            out.push(String::new());
++        }
++        // A word longer than a whole line has to be cut.
++        while word.len() > w {
++            let rest = word.split_off(w);
++            let last = out.len() - 1;
++            out[last].extend(word);
++            out.push(String::new());
++            word = rest;
++        }
++        let last = out.len() - 1;
++        out[last].extend(word);
++    }
++    out
++}
++
++/// One item in the day pane: its time only if it has one, and the whole title,
++/// wrapped under itself.
++fn day_row(app: &App, p: &Pal, e: &Entry, w: usize, selected: bool) -> Vec<Line<'static>> {
++    const INDENT: usize = 5;
++    let list_color = color(app.s.list_color(&e.list));
++    let (glyph, gstyle) = match (e.kind, e.done) {
++        (Kind::Task, true) => ("☑ ", Style::default().fg(p.done)),
++        (Kind::Task, false) => (
++            "☐ ",
++            Style::default().fg(if e.overdue { p.overdue } else { p.fg }),
++        ),
++        (Kind::Event, _) => ("┃ ", Style::default().fg(list_color)),
++    };
++    let mut right: Vec<Span> = Vec::new();
++    if w >= 52 {
++        right.push(Span::styled(
++            format!("  #{}", truncate(&e.list, 14)),
++            Style::default().fg(list_color),
++        ));
++    }
++    if e.priority > 0 {
++        right.push(Span::styled(
++            format!(" {}", "!".repeat(e.priority as usize)),
++            Style::default().fg(p.error).add_modifier(Modifier::BOLD),
++        ));
++    }
++    let right_w: usize = right.iter().map(|s| width(&s.content)).sum();
++    let time = time_text(app, e, false).trim().to_string();
++    let mut text = if time.is_empty() {
++        e.title.clone()
++    } else {
++        // Joined by a character `wrap` never splits on, so the time stays whole.
++        format!("{} {}", time.replace(' ', "\u{1}"), e.title)
++    };
++    if let Some((d, t)) = e.progress {
++        text.push_str(&format!(" {d}/{t}"));
++    }
++    if e.recurring {
++        text.push_str(" ↻");
++    }
++    if e.now && e.kind == Kind::Event {
++        text.push_str(" · now");
++    }
++    let tstyle = if e.done {
++        Style::default()
++            .fg(p.done)
++            .add_modifier(Modifier::CROSSED_OUT)
++    } else if e.now {
++        Style::default().fg(p.fg).add_modifier(Modifier::BOLD)
++    } else {
++        Style::default().fg(p.fg)
++    };
++    let when = if e.now {
++        Style::default().fg(p.main).add_modifier(Modifier::BOLD)
++    } else if e.overdue {
++        Style::default().fg(p.overdue)
++    } else {
++        Style::default().fg(p.sub)
++    };
++    let avail = w.saturating_sub(INDENT + right_w + 1).max(1);
++    let mut lines = Vec::new();
++    for (k, part) in wrap(&text, avail).into_iter().enumerate() {
++        let part = part.replace('\u{1}', " ");
++        let pad = avail.saturating_sub(width(&part));
++        let mut spans = if k == 0 {
++            vec![
++                Span::styled(
++                    if selected { " › " } else { "   " },
++                    Style::default().fg(p.main).add_modifier(Modifier::BOLD),
++                ),
++                Span::styled(glyph, gstyle),
++            ]
++        } else {
++            vec![Span::raw(" ".repeat(INDENT))]
++        };
++        match part
++            .strip_prefix(&time)
++            .filter(|_| k == 0 && !time.is_empty())
++        {
++            Some(rest) => {
++                spans.push(Span::styled(time.clone(), when));
++                spans.push(Span::styled(
++                    rest.strip_prefix(' ')
++                        .map_or(String::new(), |r| format!(" {r}")),
++                    tstyle,
++                ));
++            }
++            None => spans.push(Span::styled(part, tstyle)),
++        }
++        if k == 0 {
++            spans.push(Span::raw(" ".repeat(pad)));
++            spans.append(&mut right);
++        }
++        // Out to the edge, so the highlight is one even block.
++        let used: usize = spans.iter().map(|s| width(&s.content)).sum();
++        spans.push(Span::raw(" ".repeat(w.saturating_sub(used))));
++        let line = Line::from(spans);
++        lines.push(match (selected, p.select) {
++            (true, Some(bg)) => line.style(Style::default().bg(bg)),
++            (true, None) => line.style(Style::default().add_modifier(Modifier::BOLD)),
++            _ => line,
++        });
++    }
++    lines
++}
++
+ fn draw_input(f: &mut Frame, app: &App, p: &Pal, area: Rect) {
+     let Mode::Input(inp) = &app.mode else { return };
+     let (label, grammar) = match &inp.kind {
