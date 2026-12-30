@@ -14,9 +14,29 @@ index a3d7354..31d4e27 100644
              suffix.push_str(&parse::grammar_date(d, today));
          }
 diff --git a/src/tui/view.rs b/src/tui/view.rs
-index 73b9bcb..415613f 100644
+index 73b9bcb..2cd2458 100644
 --- a/src/tui/view.rs
 +++ b/src/tui/view.rs
+@@ -244,15 +244,15 @@ fn entry_line(
+     }
+     let check_x = used;
+     let (glyph, gstyle) = match (e.kind, e.done) {
+-        (Kind::Task, true) => ("☑ ", Style::default().fg(p.done)),
++        (Kind::Task, true) => ("☑  ", Style::default().fg(p.done)),
+         (Kind::Task, false) => (
+-            "☐ ",
++            "☐  ",
+             Style::default().fg(if e.overdue { p.overdue } else { p.fg }),
+         ),
+-        (Kind::Event, _) => ("┃ ", Style::default().fg(list_color)),
++        (Kind::Event, _) => ("┃  ", Style::default().fg(list_color)),
+     };
+     spans.push(Span::styled(glyph, gstyle));
+-    used += 2;
++    used += 3;
+     let show_list = w >= 52;
+     let show_time = w >= 36;
+     let tw = match cols {
 @@ -587,8 +587,10 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
      let big = area.width >= 100 && area.height >= 26;
      let side = area.width >= 64;
@@ -329,7 +349,7 @@ index 73b9bcb..415613f 100644
                  ..r
              },
              Hit::Check(i),
-@@ -807,6 +1038,139 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+@@ -807,6 +1038,140 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
      }
  }
  
@@ -363,15 +383,16 @@ index 73b9bcb..415613f 100644
 +/// One item in the day pane: its time only if it has one, and the whole title,
 +/// wrapped under itself.
 +fn day_row(app: &App, p: &Pal, e: &Entry, w: usize, selected: bool) -> Vec<Line<'static>> {
-+    const INDENT: usize = 5;
++    // Two spaces after the box: many fonts draw it wider than one column.
++    const INDENT: usize = 6;
 +    let list_color = color(app.s.list_color(&e.list));
 +    let (glyph, gstyle) = match (e.kind, e.done) {
-+        (Kind::Task, true) => ("☑ ", Style::default().fg(p.done)),
++        (Kind::Task, true) => ("☑  ", Style::default().fg(p.done)),
 +        (Kind::Task, false) => (
-+            "☐ ",
++            "☐  ",
 +            Style::default().fg(if e.overdue { p.overdue } else { p.fg }),
 +        ),
-+        (Kind::Event, _) => ("┃ ", Style::default().fg(list_color)),
++        (Kind::Event, _) => ("┃  ", Style::default().fg(list_color)),
 +    };
 +    let mut right: Vec<Span> = Vec::new();
 +    if w >= 52 {
