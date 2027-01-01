@@ -1,3 +1,125 @@
+diff --git a/src/core/query.rs b/src/core/query.rs
+index 9b9693c..67d00f1 100644
+--- a/src/core/query.rs
++++ b/src/core/query.rs
+@@ -134,17 +134,50 @@ fn task_entry_with(
+ 
+ /// Event and task entries on one day (no overdue section).
+ pub fn day(store: &Store, d: NaiveDate, o: &Opts) -> Vec<Entry> {
+-    days(store, d, d + Duration::days(1), o)
++    month_days(store, d, d + Duration::days(1), o)
+         .remove(&d)
+         .unwrap_or_default()
+ }
+ 
++/// The day a task is listed under: its due day. A late one that got ticked
++/// is listed on the day it was ticked.
++fn task_day(item: &Item, tz: Tz) -> Option<NaiveDate> {
++    let due = item.f.due.map(|m| m.date(tz));
++    let ticked = item
++        .f
++        .completed
++        .filter(|_| item.f.done)
++        .map(|c| c.with_timezone(&tz).date_naive());
++    due.max(ticked)
++}
++
++/// `days` for the month view: a ticked task stays on its own day for good,
++/// in the same place, so the month also shows what got done.
++pub fn month_days(
++    store: &Store,
++    from: NaiveDate,
++    to: NaiveDate,
++    o: &Opts,
++) -> HashMap<NaiveDate, Vec<Entry>> {
++    days_with(store, from, to, o, true)
++}
++
+ /// Entries for every day in `[from, to)` in one pass over the store.
+ pub fn days(
+     store: &Store,
+     from: NaiveDate,
+     to: NaiveDate,
+     o: &Opts,
++) -> HashMap<NaiveDate, Vec<Entry>> {
++    days_with(store, from, to, o, false)
++}
++
++fn days_with(
++    store: &Store,
++    from: NaiveDate,
++    to: NaiveDate,
++    o: &Opts,
++    month: bool,
+ ) -> HashMap<NaiveDate, Vec<Entry>> {
+     let tz = o.tz;
+     let progress = progress_map(store);
+@@ -203,17 +236,12 @@ pub fn days(
+                 if item.f.parent.is_some() {
+                     continue;
+                 }
+-                let due_day = item.f.due.map(|m| m.date(tz));
+-                let day = if item.f.done {
+-                    if !o.done_visible(item) {
+-                        continue;
+-                    }
+-                    item.f
+-                        .completed
+-                        .map(|c| c.with_timezone(&tz).date_naive())
+-                        .or(due_day)
++                let day = if month && item.f.due.is_some() {
++                    item.f.due.map(|m| m.date(tz))
++                } else if month || o.done_visible(item) {
++                    task_day(item, tz)
+                 } else {
+-                    due_day
++                    continue;
+                 };
+                 if let Some(d) = day.filter(|d| *d >= from && *d < to) {
+                     out.entry(d)
+@@ -224,13 +252,14 @@ pub fn days(
+         }
+     }
+     for v in out.values_mut() {
+-        sort_day(v);
++        sort_day(v, !month);
+     }
+     out
+ }
+ 
+ /// Timed items by time, then all-day events, then tasks without a time.
+-fn sort_day(v: &mut [Entry]) {
++/// `sink` puts ticked tasks below the open ones.
++fn sort_day(v: &mut [Entry], sink: bool) {
+     v.sort_by(|a, b| {
+         let rank = |e: &Entry| match (e.start.is_some() || e.end.is_some() && !e.all_day, e.kind) {
+             (true, _) => 0,
+@@ -241,7 +270,7 @@ fn sort_day(v: &mut [Entry]) {
+         rank(a)
+             .cmp(&rank(b))
+             .then(at(a).cmp(&at(b)))
+-            .then(a.done.cmp(&b.done))
++            .then((sink && a.done).cmp(&(sink && b.done)))
+             .then(b.priority.cmp(&a.priority))
+             .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+     });
+@@ -561,15 +590,7 @@ pub fn search(store: &Store, query: &str, o: &Opts) -> Vec<Hit> {
+         }
+         let entry = match item.kind {
+             Kind::Task => {
+-                let due = item.f.due.map(|d| d.date(o.tz));
+-                let day = if item.f.done {
+-                    item.f
+-                        .completed
+-                        .map(|c| c.with_timezone(&o.tz).date_naive())
+-                        .or(due)
+-                } else {
+-                    due
+-                };
++                let day = task_day(item, o.tz);
+                 task_entry_with(item, day.unwrap_or(today), o, &progress)
+             }
+             Kind::Event => match nearest_occurrence(item, today, o.tz) {
 diff --git a/src/tui/app.rs b/src/tui/app.rs
 index a3d7354..31d4e27 100644
 --- a/src/tui/app.rs
@@ -14,7 +136,7 @@ index a3d7354..31d4e27 100644
              suffix.push_str(&parse::grammar_date(d, today));
          }
 diff --git a/src/tui/view.rs b/src/tui/view.rs
-index 73b9bcb..2cd2458 100644
+index 73b9bcb..b438841 100644
 --- a/src/tui/view.rs
 +++ b/src/tui/view.rs
 @@ -244,15 +244,15 @@ fn entry_line(
@@ -50,7 +172,7 @@ index 73b9bcb..2cd2458 100644
      } else if side {
          let [g, d] = Layout::horizontal([Constraint::Length(32), Constraint::Min(20)]).areas(area);
          (g, d)
-@@ -599,10 +601,213 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+@@ -599,16 +601,219 @@ fn draw_month(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
              Layout::vertical([Constraint::Length(weeks + 2), Constraint::Min(2)]).areas(area);
          (g, d)
      };
@@ -99,7 +221,7 @@ index 73b9bcb..2cd2458 100644
 +    let area = boxed(f, area, p.main);
 +    let (start, first, last) = app.month_bounds();
 +    let o = app.opts();
-+    let by_day = query::days(&app.s.store, start, start + Duration::days(42), &o);
++    let by_day = query::month_days(&app.s.store, start, start + Duration::days(42), &o);
 +    let today = app.today();
 +    let ink = ratatui::style::Color::Indexed(0);
 +    title_bar(
@@ -265,6 +387,13 @@ index 73b9bcb..2cd2458 100644
  fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
      let (start, first, last) = app.month_bounds();
      let o = app.opts();
+     let busy = query::busy_days(&app.s.store, start, start + Duration::days(42), &o);
+     let by_day = if big {
+-        query::days(&app.s.store, start, start + Duration::days(42), &o)
++        query::month_days(&app.s.store, start, start + Duration::days(42), &o)
+     } else {
+         Default::default()
+     };
 @@ -706,10 +911,14 @@ fn draw_grid(f: &mut Frame, app: &mut App, p: &Pal, area: Rect, big: bool) {
              }
              let mut line = Line::from(spans);
@@ -349,7 +478,7 @@ index 73b9bcb..2cd2458 100644
                  ..r
              },
              Hit::Check(i),
-@@ -807,6 +1038,140 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
+@@ -807,6 +1038,145 @@ fn draw_day_pane(f: &mut Frame, app: &mut App, p: &Pal, area: Rect) {
      }
  }
  
@@ -408,7 +537,12 @@ index 73b9bcb..2cd2458 100644
 +        ));
 +    }
 +    let right_w: usize = right.iter().map(|s| width(&s.content)).sum();
-+    let time = time_text(app, e, false).trim().to_string();
++    // The pane is already about one day, so a late task needs no "due Thu 31" here.
++    let time = match (e.kind, e.start) {
++        (Kind::Task, Some(t)) => fmt_time(t, app.s.cfg.time_format),
++        (Kind::Task, None) => String::new(),
++        (Kind::Event, _) => time_text(app, e, false).trim().to_string(),
++    };
 +    let mut text = if time.is_empty() {
 +        e.title.clone()
 +    } else {
